@@ -49,6 +49,8 @@ and saved as `screens/01.bmp` through `screens/09.bmp` plus
 preview output directory. Simulation is a separate host executable, with a
 persistent on-screen `SIMULATION / MOCK DATA` caption and no networking.
 It is a screenshot harness, not a simulation of touch electronics or HA APIs.
+See [ESP32-S3 emulation results](EMULATION.md) for the QEMU boot checks and
+what they do not validate.
 
 For a private build, keep `secrets.yaml` next to `home-companion.yaml`
 and source the Wi-Fi fields from the existing ESPHome secret store. Use
