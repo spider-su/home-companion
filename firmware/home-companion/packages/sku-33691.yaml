@@ -1,0 +1,62 @@
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+  cpu_frequency: 240MHz
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+i2c:
+  id: board_i2c
+  sda: GPIO15
+  scl: GPIO14
+  frequency: 400kHz
+  scan: false
+
+spi:
+  id: panel_spi
+  type: quad
+  clk_pin: GPIO38
+  data_pins: [GPIO4, GPIO5, GPIO6, GPIO7]
+
+display:
+  - platform: mipi_spi
+    id: panel
+    model: CO5300
+    spi_id: panel_spi
+    spi_mode: MODE0
+    data_rate: 40MHz
+    cs_pin: GPIO12
+    reset_pin: GPIO1
+    dimensions:
+      width: 466
+      height: 466
+      offset_width: 6
+    pixel_mode: 16bit
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: cst9220
+    id: input_touch
+    display: panel
+    i2c_id: board_i2c
+    address: 0x5A
+    reset_pin: GPIO2
+    interrupt_pin: GPIO11
+    transform:
+      mirror_x: true
+      mirror_y: true
+
+output:
+  - platform: gpio
+    id: speaker_enable
+    pin:
+      number: GPIO46
+      ignore_strapping_warning: true

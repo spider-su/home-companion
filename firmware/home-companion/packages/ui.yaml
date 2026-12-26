@@ -1,0 +1,260 @@
+globals:
+  - id: current_page
+    type: int
+    initial_value: '0'
+  - id: click_allowed
+    type: bool
+    initial_value: 'true'
+
+script:
+  - id: restart_choice
+    parameters:
+      confirm: bool
+    then:
+      - lambda: |-
+          if (!id(click_allowed) || id(current_page) != companion::settings_page)
+            return;
+          auto &restart = companion::restart_confirmation();
+          if (confirm) {
+            if (restart.confirm(millis()))
+              id(restart_device).execute();
+          } else if (restart.pending(millis())) {
+            restart.cancel();
+          } else {
+            restart.arm(millis());
+            id(expire_restart).execute();
+          }
+          id(refresh_page).execute();
+  - id: expire_restart
+    mode: restart
+    then:
+      - delay: 10s
+      - lambda: companion::restart_confirmation().cancel();
+      - script.execute: refresh_page
+  - id: click_navigate
+    parameters:
+      direction: int
+    then:
+      - lambda: |-
+          if (id(click_allowed))
+            id(navigate).execute(direction);
+  - id: navigate
+    parameters:
+      direction: int
+    then:
+      - lambda: |-
+          companion::restart_confirmation().cancel();
+          id(current_page) = companion::next_page(id(current_page), direction);
+      - script.execute: refresh_page
+  - id: update_restart_controls
+    then:
+      - lambda: |-
+          const bool pending = companion::restart_confirmation().pending(millis());
+          lv_obj_set_hidden(id(restart_controls), id(current_page) != companion::settings_page);
+          lv_obj_set_hidden(id(restart_confirm), !pending);
+          lv_label_set_text(id(restart_prompt), pending ? "Cancel" : "Restart...");
+
+lvgl:
+  buffer_size: 12%
+  bg_color: 0x000000
+  text_color: 0xF5F7FA
+  widgets:
+    - label:
+        align: TOP_MID
+        y: 58
+        text: "${profile_caption}"
+        text_color: 0x82A2B0
+        text_font: montserrat_14
+    - label:
+        id: screen_title
+        align: TOP_MID
+        y: 84
+        text: "Home"
+        text_font: montserrat_28
+    - arc:
+        id: gauge
+        align: TOP_MID
+        y: 130
+        width: 140
+        height: 140
+        start_angle: 145
+        end_angle: 35
+        min_value: 0
+        max_value: 100
+        value: 0
+        adjustable: false
+        arc_color: 0x22343D
+        arc_width: 5
+        indicator:
+          arc_color: 0x61EABC
+          arc_width: 5
+        hidden: true
+    - label:
+        id: primary_value
+        align: TOP_MID
+        y: 173
+        text: "--"
+        text_font: montserrat_36
+    - label:
+        id: detail_value
+        align: TOP_MID
+        y: 264
+        width: 282
+        height: 56
+        text: "Starting"
+        text_align: CENTER
+        text_color: 0xB9CDDA
+        text_font: montserrat_16
+        long_mode: DOT
+    - button:
+        align: TOP_MID
+        x: -86
+        y: 329
+        width: 68
+        height: 48
+        radius: 24
+        bg_color: 0x192832
+        on_click:
+          - script.execute:
+              id: click_navigate
+              direction: -1
+        widgets:
+          - label:
+              align: CENTER
+              text: "<"
+              text_font: montserrat_24
+    - label:
+        id: page_number
+        align: TOP_MID
+        y: 343
+        text: "1 / 9"
+        text_color: 0xB9CDDA
+        text_font: montserrat_16
+    - button:
+        align: TOP_MID
+        x: 86
+        y: 329
+        width: 68
+        height: 48
+        radius: 24
+        bg_color: 0x192832
+        on_click:
+          - script.execute:
+              id: click_navigate
+              direction: 1
+        widgets:
+          - label:
+              align: CENTER
+              text: ">"
+              text_font: montserrat_24
+    - obj:
+        id: restart_controls
+        align: TOP_MID
+        y: 380
+        width: 188
+        height: 42
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        scrollable: false
+        hidden: true
+        widgets:
+          - button:
+              align: LEFT_MID
+              width: 90
+              height: 42
+              bg_color: 0x192832
+              on_click:
+                - script.execute:
+                    id: restart_choice
+                    confirm: false
+              widgets:
+                - label:
+                    id: restart_prompt
+                    align: CENTER
+                    text: "Restart..."
+          - button:
+              id: restart_confirm
+              align: RIGHT_MID
+              width: 90
+              height: 42
+              bg_color: 0x713C32
+              hidden: true
+              on_click:
+                - script.execute:
+                    id: restart_choice
+                    confirm: true
+              widgets:
+                - label:
+                    align: CENTER
+                    text: "Restart"
+    - obj:
+        id: settings_controls
+        align: TOP_MID
+        y: 220
+        width: 290
+        height: 42
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        scrollable: false
+        hidden: true
+        widgets:
+          - button:
+              align: LEFT_MID
+              width: 68
+              height: 42
+              bg_color: 0x192832
+              on_click:
+                - script.execute:
+                    id: adjust_setting
+                    setting: 0
+                    direction: -1
+              widgets:
+                - label:
+                    align: CENTER
+                    text: "Light -"
+          - button:
+              align: LEFT_MID
+              x: 74
+              width: 68
+              height: 42
+              bg_color: 0x192832
+              on_click:
+                - script.execute:
+                    id: adjust_setting
+                    setting: 0
+                    direction: 1
+              widgets:
+                - label:
+                    align: CENTER
+                    text: "Light +"
+          - button:
+              align: RIGHT_MID
+              x: -74
+              width: 68
+              height: 42
+              bg_color: 0x192832
+              on_click:
+                - script.execute:
+                    id: adjust_setting
+                    setting: 1
+                    direction: -1
+              widgets:
+                - label:
+                    align: CENTER
+                    text: "Time -"
+          - button:
+              align: RIGHT_MID
+              width: 68
+              height: 42
+              bg_color: 0x192832
+              on_click:
+                - script.execute:
+                    id: adjust_setting
+                    setting: 1
+                    direction: 1
+              widgets:
+                - label:
+                    align: CENTER
+                    text: "Time +"

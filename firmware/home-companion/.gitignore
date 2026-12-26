@@ -1,0 +1,5 @@
+.esphome/
+secrets.yaml
+bindings.local.yaml
+artifacts/
+__pycache__/

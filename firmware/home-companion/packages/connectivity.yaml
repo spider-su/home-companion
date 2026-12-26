@@ -1,0 +1,85 @@
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  on_connect:
+    - script.execute: refresh_page
+  on_disconnect:
+    - script.execute: refresh_page
+
+api:
+  id: ha_api
+  encryption:
+    key: !secret home_companion_api_key
+  reboot_timeout: 0s
+  on_client_connected:
+    - script.execute: refresh_page
+  on_client_disconnected:
+    - script.execute: refresh_page
+  actions:
+    - action: show_alert
+      variables:
+        severity: string
+        message: string
+      then:
+        - lambda: |-
+            if ((severity != "warning" && severity != "critical") || message.empty() ||
+                message.size() > 80) {
+              ESP_LOGW("companion", "Rejected alert: invalid severity or message length");
+              return;
+            }
+            if (severity == "warning" && id(unread_critical))
+              return;
+            id(alert_text) = message;
+            id(unread_critical) = severity == "critical";
+            id(current_page) = companion::page_for_alert(id(current_page), id(unread_critical));
+            if (id(unread_critical)) {
+              companion::restart_confirmation().cancel();
+              id(last_activity) = millis();
+              id(render_display).execute();
+            }
+            id(refresh_page).execute();
+
+ota:
+  - platform: esphome
+    encryption: {}
+
+time:
+  - platform: homeassistant
+    id: ha_clock
+    timezone: !secret home_companion_timezone
+
+binary_sensor:
+  - platform: status
+    name: API Connectivity
+    entity_category: diagnostic
+
+sensor:
+  - platform: wifi_signal
+    name: Wi-Fi RSSI
+    id: rssi
+    update_interval: 30s
+    entity_category: diagnostic
+  - platform: uptime
+    name: Uptime
+    id: node_uptime
+    update_interval: 30s
+    entity_category: diagnostic
+  - platform: debug
+    free:
+      name: Free Heap
+      id: heap_free
+      entity_category: diagnostic
+
+text_sensor:
+  - platform: version
+    name: ESPHome Version
+    entity_category: diagnostic
+  - platform: template
+    name: Firmware Version
+    lambda: return {"${release_version}"};
+    update_interval: 1h
+    entity_category: diagnostic
+
+debug:
+  update_interval: 30s

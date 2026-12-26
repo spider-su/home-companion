@@ -1,0 +1,52 @@
+name: Home Companion
+
+on:
+  pull_request:
+    paths:
+      - firmware/home-companion/**
+      - .github/workflows/home-companion.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-companion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test state transitions and hardware-independent decoding
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/home-companion/tests/state_test.cpp -o "$RUNNER_TEMP/state-test"
+          "$RUNNER_TEMP/state-test"
+      - name: Render and verify LVGL screenshots
+        run: python3 firmware/home-companion/tools/check.py "$RUNNER_TEMP/preview" preview
+      - uses: actions/upload-artifact@v7
+        with:
+          name: home-companion-mock-screens
+          path: ${{ runner.temp }}/preview/*/screens/*.bmp
+          if-no-files-found: error
+
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan tracked source for secrets
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            dir --redact /repo/firmware/home-companion
+      - name: Validate and compile with synthetic credentials
+        run: python3 firmware/home-companion/tools/check.py "$RUNNER_TEMP/firmware" firmware
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: home-companion-build-log
+          path: ${{ runner.temp }}/firmware/*/build.log
+          if-no-files-found: warn

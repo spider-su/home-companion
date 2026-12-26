@@ -1,0 +1,109 @@
+substitutions:
+  profile_caption: "SIMULATION / MOCK DATA"
+  snapshots: "false"
+
+esphome:
+  name: home-companion-simulation
+  min_version: 2026.12.2
+  includes:
+    - packages/companion_state.h
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: refresh_page
+      - if:
+          condition:
+            lambda: return ${snapshots};
+          then:
+            - script.execute: capture_screens
+
+host:
+
+logger:
+
+packages:
+  ui: !include packages/ui.yaml
+
+globals:
+  - id: mock_brightness
+    type: int
+    initial_value: '70'
+  - id: mock_timeout
+    type: int
+    initial_value: '45'
+
+display:
+  - platform: snapshot
+    id: panel
+    dimensions: 466x466
+    auto_clear_enabled: false
+    update_interval: never
+
+script:
+  - id: restart_device
+    then:
+      - logger.log: "Simulation: restart confirmed (no reboot)"
+  - id: adjust_setting
+    parameters:
+      setting: int
+      direction: int
+    then:
+      - lambda: |-
+          if (setting == 0)
+            id(mock_brightness) = companion::step_setting(id(mock_brightness), direction, 5, 100);
+          else
+            id(mock_timeout) = companion::step_setting(id(mock_timeout), direction, 15, 180);
+      - script.execute: refresh_page
+  - id: refresh_page
+    then:
+      - lambda: |-
+          static const char *values[] = {
+            "12:45", "21.4 C", "64%", "2 / 3", "Playing",
+            "Private", "Critical", "Listening", "--"
+          };
+          static const char *details[] = {
+            "Wed 23 Dec\nHA online / Wi-Fi online",
+            "Kitchen / 43% humidity\nHall sensor stale",
+            "Solar 2.8 kW / house 3.2 kW\nBattery discharging 0.4 kW",
+            "K3s node not ready\nProxmox degraded / MQTT offline",
+            "Jellyfin / demo playback\nSoundbar state unavailable",
+            "Mock portfolio hidden",
+            "Example: K3s incident\nSchool event unavailable",
+            "Mock Assist pipeline\nTap-to-talk preview",
+            "Low battery / HA offline\nFirmware demo / 128 KiB free"
+          };
+          const auto page = id(current_page);
+          lv_label_set_text(id(screen_title), companion::pages[page]);
+          lv_label_set_text(id(primary_value), values[page]);
+          if (page == companion::settings_page)
+            lv_label_set_text_fmt(id(primary_value), "%d%% / %ds", id(mock_brightness), id(mock_timeout));
+          lv_label_set_text(id(detail_value), details[page]);
+          lv_label_set_text_fmt(id(page_number), "%d / %d", page + 1, companion::page_count);
+          if (page == 2)
+            lv_arc_set_value(id(gauge), 64);
+          lv_obj_set_hidden(id(gauge), page != 2);
+          lv_obj_set_hidden(id(settings_controls), page != companion::settings_page);
+      - script.execute: update_restart_controls
+  - id: capture_screens
+    then:
+      - repeat:
+          count: 9
+          then:
+            - delay: 150ms
+            - snapshot.take:
+                id: panel
+                filename: !lambda |-
+                  char name[16];
+                  snprintf(name, sizeof(name), "%02d.bmp", id(current_page) + 1);
+                  return std::string(name);
+            - script.execute:
+                id: navigate
+                direction: 1
+      - lambda: id(current_page) = companion::settings_page;
+      - script.execute:
+          id: restart_choice
+          confirm: false
+      - delay: 150ms
+      - snapshot.take:
+          id: panel
+          filename: restart-confirmation.bmp

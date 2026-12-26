@@ -1,0 +1,17 @@
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [companion_axp2101]
+
+companion_axp2101:
+  i2c_id: board_i2c
+  update_interval: 30s
+  battery_level:
+    id: battery_level
+    name: Battery Level
+    entity_category: diagnostic
+  charging_state:
+    id: charging_state
+    name: Charging State
+    entity_category: diagnostic

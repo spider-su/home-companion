@@ -1,0 +1,224 @@
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: id(last_activity) = millis();
+      - script.execute: render_display
+      - script.execute: refresh_page
+
+globals:
+  - id: last_activity
+    type: uint32_t
+    initial_value: '0'
+  - id: panel_level
+    type: int
+    initial_value: '-1'
+  - id: start_x
+    type: int
+    initial_value: '0'
+  - id: start_y
+    type: int
+    initial_value: '0'
+  - id: gesture_dx
+    type: int
+    initial_value: '0'
+  - id: gesture_dy
+    type: int
+    initial_value: '0'
+  - id: wake_touch
+    type: bool
+    initial_value: 'false'
+  - id: alert_text
+    type: std::string
+  - id: unread_critical
+    type: bool
+    initial_value: 'false'
+
+lvgl:
+  touchscreens:
+    - touchscreen_id: input_touch
+      id: panel_touch_listener
+
+touchscreen:
+  - id: !extend input_touch
+    on_touch:
+      - lambda: |-
+          id(wake_touch) = id(panel_level) == 0;
+          id(click_allowed) = !id(wake_touch);
+          // Keep the wake press suppressed even if LVGL misses the release between taps.
+          if (id(wake_touch))
+            lv_indev_wait_release(id(panel_touch_listener)->get_drv());
+          id(last_activity) = millis();
+          id(start_x) = touch.x;
+          id(start_y) = touch.y;
+          id(gesture_dx) = 0;
+          id(gesture_dy) = 0;
+      - script.execute: render_display
+    on_update:
+      - lambda: |-
+          for (const auto &point : touches) {
+            if (point.state < 1 || point.state > 2)
+              continue;
+            id(gesture_dx) = int(point.x) - id(start_x);
+            id(gesture_dy) = int(point.y) - id(start_y);
+            id(click_allowed) = id(click_allowed) &&
+                companion::touch_click_allowed(id(wake_touch), id(gesture_dx), id(gesture_dy));
+            break;
+          }
+    on_release:
+      - lambda: |-
+          const auto direction = companion::swipe_direction(id(gesture_dx), id(gesture_dy));
+          if (!id(wake_touch) && direction != 0)
+            id(navigate).execute(direction);
+
+number:
+  - platform: template
+    name: Display Brightness
+    id: screen_brightness
+    min_value: 5
+    max_value: 100
+    step: 5
+    unit_of_measurement: "%"
+    initial_value: 70
+    restore_value: true
+    optimistic: true
+    entity_category: config
+    on_value:
+      - script.execute: render_display
+  - platform: template
+    name: Display Timeout
+    id: screen_timeout
+    min_value: 15
+    max_value: 180
+    step: 5
+    initial_value: 45
+    unit_of_measurement: s
+    restore_value: true
+    optimistic: true
+    entity_category: config
+
+button:
+  - platform: template
+    name: Wake Display
+    on_press:
+      - lambda: id(last_activity) = millis();
+      - script.execute: render_display
+  - platform: template
+    name: Clear Local Alert
+    on_press:
+      - lambda: |-
+          id(alert_text).clear();
+          id(unread_critical) = false;
+      - script.execute: refresh_page
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: render_display
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: return id(panel_level) > 0;
+          then:
+            - script.execute: refresh_page
+
+script:
+  - id: render_display
+    then:
+      - lambda: |-
+          if (!id(screen_timeout).has_state() || !id(screen_brightness).has_state())
+            return;
+          const auto age = companion::elapsed(millis(), id(last_activity));
+          const auto timeout = uint32_t(id(screen_timeout).state * 1000);
+          const auto level = companion::display_level(age, timeout);
+          const int brightness = int(id(screen_brightness).state * 255 / 100);
+          const bool low = id(battery_level).has_state() && !std::isnan(id(battery_level).state) &&
+                           id(battery_level).state <= 15 && id(charging_state).state != "Charging";
+          const int desired = level == companion::DisplayLevel::Off ? 0 :
+                              level == companion::DisplayLevel::Dimmed || low ? brightness / 4 : brightness;
+          if (desired != id(panel_level)) {
+            if (desired == 0) {
+              companion::restart_confirmation().cancel();
+              id(update_restart_controls).execute();
+            }
+            id(panel).set_brightness(desired);
+            id(panel_level) = desired;
+          }
+  - id: restart_device
+    then:
+      - lambda: App.safe_reboot();
+  - id: adjust_setting
+    parameters:
+      setting: int
+      direction: int
+    then:
+      - lambda: |-
+          if (!id(click_allowed) || id(current_page) != companion::settings_page)
+            return;
+          auto *control = setting == 0 ? id(screen_brightness) : id(screen_timeout);
+          if (!control->has_state()) {
+            ESP_LOGW("companion", "Display setting not initialized");
+            return;
+          }
+          auto call = control->make_call();
+          call.set_value(companion::step_setting(int(control->state), direction,
+                                               int(control->traits.get_min_value()),
+                                               int(control->traits.get_max_value())));
+          call.perform();
+          id(refresh_page).execute();
+  - id: refresh_page
+    mode: restart
+    then:
+      - lambda: |-
+          const int page = id(current_page);
+          auto now = id(ha_clock).now();
+          const bool ha = id(ha_api).is_connected_with_state_subscription();
+          const bool wifi = esphome::wifi::global_wifi_component->is_connected();
+          char value[24] = "--";
+          char detail[112] = "No verified bindings enabled";
+          if (page == 0) {
+            if (now.is_valid())
+              now.strftime(value, sizeof(value), "%H:%M");
+            char date[18] = "Time unavailable";
+            if (now.is_valid())
+              now.strftime(date, sizeof(date), "%a %d %b");
+            char battery[38] = "Battery unavailable";
+            if (id(battery_level).has_state() && !std::isnan(id(battery_level).state))
+              snprintf(battery, sizeof(battery), "%.0f%% / %s", id(battery_level).state,
+                       id(charging_state).state.c_str());
+            snprintf(detail, sizeof(detail), "%s / %s\nWi-Fi %s / HA %s%s", date, battery,
+                     wifi ? "online" : "offline", ha ? "online" : "offline",
+                     id(unread_critical) ? "\nCritical alert" : "");
+          } else if (page == 5) {
+            snprintf(detail, sizeof(detail), "Portfolio hidden");
+          } else if (page == companion::alerts_page) {
+            if (id(alert_text).empty()) {
+              snprintf(detail, sizeof(detail), "No local alerts");
+            } else {
+              snprintf(value, sizeof(value), "%s", id(unread_critical) ? "Critical" : "Warning");
+              snprintf(detail, sizeof(detail), "%s", id(alert_text).c_str());
+            }
+          } else if (page == 7) {
+            snprintf(detail, sizeof(detail), "Voice profile disabled");
+          } else if (page == companion::settings_page) {
+            if (id(screen_brightness).has_state() && id(screen_timeout).has_state())
+              snprintf(value, sizeof(value), "%.0f%% / %.0fs",
+                       id(screen_brightness).state, id(screen_timeout).state);
+            char signal[20] = "RSSI unavailable";
+            if (wifi && id(rssi).has_state())
+              snprintf(signal, sizeof(signal), "%.0f dBm", id(rssi).state);
+            if (id(heap_free).has_state() && id(node_uptime).has_state())
+              snprintf(detail, sizeof(detail), "%s / %.0f KiB free\nv%s / Up %.0f min", signal,
+                       id(heap_free).state / 1024, "${release_version}", id(node_uptime).state / 60);
+            else
+              snprintf(detail, sizeof(detail), "%s\nDiagnostics starting", signal);
+          } else if (!ha) {
+            snprintf(detail, sizeof(detail), "Home Assistant offline");
+          }
+          lv_label_set_text(id(screen_title), companion::pages[page]);
+          lv_label_set_text(id(primary_value), value);
+          lv_label_set_text(id(detail_value), detail);
+          lv_obj_set_hidden(id(settings_controls), page != companion::settings_page);
+          lv_label_set_text_fmt(id(page_number), "%d / %d", page + 1, companion::page_count);
+      - script.execute: update_restart_controls

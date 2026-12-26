@@ -1,0 +1,21 @@
+substitutions:
+  profile_caption: "HOME COMPANION"
+  release_version: "0.1.2"
+  device_name: home-companion
+
+esphome:
+  name: ${device_name}
+  friendly_name: Home Companion
+  min_version: 2026.12.2
+  project:
+    name: home-companion.sku-33691
+    version: ${release_version}
+  includes:
+    - packages/companion_state.h
+
+packages:
+  board: !include packages/sku-33691.yaml
+  ui: !include packages/ui.yaml
+  connectivity: !include packages/connectivity.yaml
+  runtime: !include packages/runtime.yaml
+  battery: !include packages/battery.yaml
